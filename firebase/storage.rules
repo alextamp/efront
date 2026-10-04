@@ -1,0 +1,109 @@
+rules_version = '2';
+
+// =============================================================================
+// Cloud Storage Rules — Φροντιστήριο
+//
+// Multi-tenancy: όλα τα αρχεία ζουν κάτω από schools/{schoolId}/… και ο έλεγχος signedIn()
+// απαιτεί request.auth.token.schoolId == schoolId (όπως στα Firestore Rules).
+//
+// Όρια (όπως στο eclass: μόνο μικρά αρχεία): έως 10 MB ανά αρχείο, τύποι: εικόνες,
+// PDF, DOC/DOCX. Το όριο των 3 αρχείων ανά εργασία ελέγχεται στα Firestore Rules.
+// Η συμμετοχή σε τμήμα ελέγχεται με firestore.get() στο έγγραφο του τμήματος
+// (το classId υπάρχει στο path ώστε να χρειάζεται μόνο 1 get).
+// =============================================================================
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /schools/{schoolId} {
+
+      // Συνδεδεμένος ΚΑΙ μέλος αυτού του σχολείου.
+      function signedIn() {
+        return request.auth != null && request.auth.token.get('schoolId', null) == schoolId;
+      }
+
+      function isSuperAdmin() {
+        return request.auth != null && request.auth.token.get('role', null) == 'super_admin';
+      }
+
+      function hasRole(role) {
+        return signedIn() && request.auth.token.get('role', null) == role;
+      }
+
+      function isAdmin() {
+        return hasRole('admin');
+      }
+
+      function classData(classId) {
+        return firestore.get(/databases/(default)/documents/schools/$(schoolId)/classes/$(classId)).data;
+      }
+
+      function teachesClass(classId) {
+        return hasRole('teacher') && request.auth.uid in classData(classId).teacherIds;
+      }
+
+      function studentInClass(classId) {
+        return hasRole('student') && request.auth.uid in classData(classId).studentIds;
+      }
+
+      function parentOfStudent(studentId) {
+        return hasRole('parent') && studentId in request.auth.token.get('children', []);
+      }
+
+      function isImage() {
+        return request.resource.contentType.matches('image/.*');
+      }
+
+      function isAllowedDocument() {
+        return isImage()
+          || request.resource.contentType == 'application/pdf'
+          || request.resource.contentType == 'application/msword'
+          || request.resource.contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      }
+
+      function maxBytes(limit) {
+        return request.resource.size <= limit;
+      }
+
+      // Λογότυπο σχολείου: το ανεβάζει ο admin του σχολείου (ή ο super_admin), το βλέπουν τα μέλη.
+      match /branding/{fileName} {
+        allow read: if signedIn();
+        allow create, update: if (hasRole('admin') || isSuperAdmin())
+          && request.resource.contentType.matches('image/.*') && request.resource.size <= 1024 * 1024;
+        allow delete: if hasRole('admin') || isSuperAdmin();
+      }
+
+      // Φωτογραφίες προφίλ: ο καθένας γράφει στον δικό του φάκελο (έως 2 MB).
+      match /avatars/{uid}/{fileName} {
+        allow read: if signedIn();
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && isImage() && maxBytes(2 * 1024 * 1024);
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+
+      // Συνημμένα homework/εργασιών: τα ανεβάζει ο καθηγητής του τμήματος, τα βλέπουν τα μέλη.
+      match /attachments/{classId}/{fileName} {
+        allow read: if signedIn() && (
+          isAdmin() || teachesClass(classId) || studentInClass(classId)
+          || (hasRole('parent') && classData(classId).studentIds.hasAny(request.auth.token.get('children', [])))
+        );
+        allow create, update: if signedIn() && (isAdmin() || teachesClass(classId))
+          && isAllowedDocument() && maxBytes(10 * 1024 * 1024);
+        allow delete: if signedIn() && (isAdmin() || teachesClass(classId));
+      }
+
+      // Παραδόσεις εργασιών: ανεβάζει μόνο ο ίδιος ο μαθητής (εγγεγραμμένος στο τμήμα).
+      // Διαβάζουν ο μαθητής, οι γονείς του, ο καθηγητής του τμήματος και ο admin.
+      match /submissions/{classId}/{assignmentId}/{studentId}/{fileName} {
+        allow read: if signedIn() && (
+          isAdmin()
+          || (hasRole('student') && request.auth.uid == studentId)
+          || parentOfStudent(studentId)
+          || teachesClass(classId)
+        );
+        allow create, update: if signedIn() && request.auth.uid == studentId
+          && studentInClass(classId)
+          && isAllowedDocument() && maxBytes(10 * 1024 * 1024);
+        allow delete: if signedIn() && (isAdmin() || request.auth.uid == studentId);
+      }
+    }
+  }
+}

@@ -1,15 +1,18 @@
 {
   "expo": {
-    "name": "frontistirio",
+    "name": "Φροντιστήριο",
     "slug": "frontistirio",
     "version": "1.0.0",
+    "scheme": "frontistirio",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "gr.frontistirio.app"
     },
     "android": {
+      "package": "gr.frontistirio.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -20,6 +23,29 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-splash-screen",
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Η εφαρμογή χρειάζεται πρόσβαση στις φωτογραφίες σου για να επισυνάψεις εργασίες.",
+          "cameraPermission": "Η εφαρμογή χρειάζεται την κάμερα για να φωτογραφίσεις την εργασία σου.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#1D3E8A"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
     }
   }
 }
